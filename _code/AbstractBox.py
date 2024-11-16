@@ -58,13 +58,13 @@ class AbstractBox:
             prev_bias_ub = predecessor.bias_ub
             prev_bias_lb = predecessor.bias_lb
 
-            curr_bias_ub = (curr_weight_ub > 0).float() @ prev_bias_ub + \
-                          (curr_weight_ub < 0).float() @ prev_bias_lb + \
-                          curr_bias_ub
+            curr_bias_ub = torch.clamp(curr_weight_ub, min=0.) @ prev_bias_ub + \
+                           torch.clamp(curr_weight_ub, max=0.) @ prev_bias_lb + \
+                            + curr_bias_ub
 
-            curr_bias_lb = (curr_weight_lb > 0).float() @ prev_bias_lb + \
-                          (curr_weight_lb < 0).float() @ prev_bias_ub + \
-                          curr_bias_lb
+            curr_bias_lb = torch.clamp(curr_weight_lb, min=0.) @ prev_bias_lb + \
+                           torch.clamp(curr_weight_lb, max=0.) @ prev_bias_ub + \
+                            + curr_bias_lb
 
             curr_weight_ub = torch.clamp(curr_weight_ub, min=0) @ prev_weight_ub + \
                              torch.clamp(curr_weight_ub, max=0) @ prev_weight_lb

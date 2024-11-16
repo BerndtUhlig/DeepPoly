@@ -1,6 +1,7 @@
 import argparse
 import torch
-
+import torch.nn as nn
+from AbstractBox import *
 from networks import get_network
 from utils.loading import parse_spec
 
@@ -18,9 +19,31 @@ def analyze(
     :param true_label: True label of the input.
     :return: True if the network is verified, False otherwise.
     """
-    res = False
+    box = AbstractBox.construct_initial_box(inputs, eps)
+    box = propagate(net, box)
+
+    test = box.lb[true_label]
+    res = test > max([ub for i, ub in enumerate(box.ub) if i != true_label])
 
     return res
+
+
+def propagate(model, box) -> AbstractBox:
+    for layer in model:
+        if isinstance(layer, nn.Flatten):
+            box.lb = box.lb.flatten()
+            box.ub = box.lb.flatten()
+            box.init_lb = box.init_lb.flatten()
+            box.init_ub = box.init_ub.flatten()
+        elif isinstance(layer, nn.Conv2d):
+            pass
+        elif isinstance(layer, nn.Linear):
+            box = box.propagate_linear(layer)
+        elif isinstance(layer, nn.ReLU):
+            box = box.propagate_relu(layer)
+        else:
+            raise NotImplementedError(f'Unsupported layer type: {type(layer)}')
+    return box
 
 
 def main():

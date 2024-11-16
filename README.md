@@ -44,7 +44,7 @@ for `mamba` simply replace `conda` with `mamba`.
 We will run your verifier from `code` directory using the command:
 
 ```bash
-$ python code/verifier.py --net {net} --spec test_cases/{net}/img_{dataset}_{eps}.txt
+$ python _code/verifier.py --net {net} --spec test_cases/{net}/img_{dataset}_{eps}.txt
 ```
 
 In this command, 
@@ -55,15 +55,15 @@ In this command,
 To test your verifier, you can run, for example:
 
 ```bash
-$ python code/verifier.py --net fc_base --spec test_cases/fc_base/img_mnist_0.048839.txt
+$ python _code/verifier.py --net fc_base --spec test_cases/fc_base/img_mnist_0.048839.txt
 ```
 
 To evaluate the verifier on all networks and sample test cases, we provide an evaluation script.
 You can run this script from the root directory using the following commands:
 
 ```bash
-chmod +x code/evaluate.sh
-./code/evaluate.sh
+chmod +x _code/evaluate.sh
+./_code/evaluate.sh
 ```
 
 ## Submission 

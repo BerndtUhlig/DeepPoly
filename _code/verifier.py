@@ -29,6 +29,7 @@ def analyze(
 
 
 def propagate(model, box) -> AbstractBox:
+    print(model)
     for layer in model:
         if isinstance(layer, nn.Flatten):
             box.lb = box.lb.flatten()
@@ -41,6 +42,8 @@ def propagate(model, box) -> AbstractBox:
             box = box.propagate_linear(layer)
         elif isinstance(layer, nn.ReLU):
             box = box.propagate_relu(layer)
+        elif isinstance(layer, nn.ReLU6):
+            box = box.propagate_relu6(layer)
         else:
             raise NotImplementedError(f'Unsupported layer type: {type(layer)}')
     return box

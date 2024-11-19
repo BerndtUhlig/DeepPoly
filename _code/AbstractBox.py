@@ -1,5 +1,53 @@
 import torch
 import torch.nn as nn
+import numpy as np
+import torch.nn.functional as F
+
+
+def convmtx2(kernel, input_shape, stride=1, padding=0):
+    in_channels, in_height, in_width = input_shape
+    out_channels, _, kernel_h, kernel_w = kernel.shape
+
+    # Calculate output dimensions
+    out_height = ((in_height + 2 * padding - kernel_h) // stride) + 1
+    out_width = ((in_width + 2 * padding - kernel_w) // stride) + 1
+
+    # Initialize the convolution matrix
+    conv_matrix = torch.zeros((
+        out_channels * out_height * out_width,
+        in_channels * in_height * in_width
+    ))
+
+    # For each output position
+    for oc in range(out_channels):
+        for i in range(out_height):
+            for j in range(out_width):
+                # Calculate output index
+                out_idx = (oc * out_height * out_width) + (i * out_width + j)
+
+                # Calculate input window position
+                start_i = i * stride - padding
+                start_j = j * stride - padding
+
+                # For each input channel and kernel position
+                for ic in range(in_channels):
+                    for ki in range(kernel_h):
+                        in_i = start_i + ki
+                        if not (0 <= in_i < in_height):
+                            continue
+
+                        for kj in range(kernel_w):
+                            in_j = start_j + kj
+                            if not (0 <= in_j < in_width):
+                                continue
+
+                            # Calculate input index
+                            in_idx = (ic * in_height * in_width) + (in_i * in_width + in_j)
+                            conv_matrix[out_idx, in_idx] = kernel[oc, ic, ki, kj]
+
+    output_shape = (out_channels, out_height, out_width)
+    return conv_matrix, output_shape
+
 
 
 class AbstractBox:
@@ -114,8 +162,70 @@ class AbstractBox:
                 ub=None,
                 weight_lb=fc.weight,
                 weight_ub=fc.weight,
-                bias_lb=fc.bias if fc.bias is not None else torch.zeros((fc.out_features, 1)),
-                bias_ub=fc.bias if fc.bias is not None else torch.zeros((fc.out_features, 1)),
+                bias_lb=fc.bias if fc.bias is not None else torch.zeros((fc.out_features,)),
+                bias_ub=fc.bias if fc.bias is not None else torch.zeros((fc.out_features,)),
+                predecessor=self
+            )
+
+            weight_ub, bias_ub, weight_lb, bias_lb = res.backsubstitute()
+
+            w_pos_lb = torch.clamp(weight_lb, min=0)  # Positive weights
+            w_pos_ub = torch.clamp(weight_ub, min=0)  # Positive weights
+            w_neg_lb = torch.clamp(weight_lb, max=0)  # Negative weights
+            w_neg_ub = torch.clamp(weight_ub, max=0)  # Negative weights
+
+            res.lb = w_pos_lb@res.init_lb + w_neg_lb@res.init_ub + bias_lb
+            res.ub = w_pos_ub@res.init_ub + w_neg_ub@res.init_lb + bias_ub
+
+            assert (res.lb > res.ub).sum() == 0
+
+            return res
+
+
+
+
+    def propagate_conv(self, conv: nn.Conv2d) -> 'AbstractBox':
+        w, output_shape = convmtx2(
+            conv.weight,
+            self.lb.shape,
+            stride=conv.stride[0],
+            padding=conv.padding[0]
+        )
+        out_channels, out_height, out_width = output_shape
+        if self.weight_ub is None:
+            w_pos = torch.clamp(w, min=0)
+            w_neg = torch.clamp(w, max=0)
+            res_ub = w_pos@self.ub.reshape(-1) + w_neg@self.lb.reshape(-1)
+            res_lb = w_pos@self.lb.reshape(-1) + w_neg@self.ub.reshape(-1)
+
+            if conv.bias is not None:
+                bias = conv.bias.view(-1, 1).repeat(1, out_height * out_width).flatten()
+                res_lb += bias
+                res_ub += bias
+            else:
+                bias = torch.zeros_like(res_lb)
+
+            return AbstractBox(
+                lb=res_lb.reshape(output_shape),
+                ub=res_ub.reshape(output_shape),
+                init_lb=self.lb.reshape(-1),
+                init_ub=self.ub.reshape(-1),
+                weight_lb=w,
+                weight_ub=w,
+                bias_lb=bias,
+                bias_ub=bias,
+                predecessor=None
+            )
+        else:
+            res = AbstractBox(
+                self.init_lb,
+                self.init_ub,
+                lb=None,
+                ub=None,
+                weight_lb=w,
+                weight_ub=w,
+                bias_lb=conv.bias.view(-1, 1).repeat(1, out_height * out_width).flatten(),
+                bias_ub=conv.bias.view(-1, 1).repeat(1, out_height * out_width).flatten(),
                 predecessor=self
             )
 
@@ -128,64 +238,71 @@ class AbstractBox:
 
             res.lb = torch.matmul(w_pos_lb, res.init_lb) + torch.matmul(w_neg_lb, res.init_ub) + bias_lb
             res.ub = torch.matmul(w_pos_ub, res.init_ub) + torch.matmul(w_neg_ub, res.init_lb) + bias_ub
+            res.lb = res.lb.reshape(output_shape)
+            res.ub = res.ub.reshape(output_shape)
 
             assert (res.lb > res.ub).sum() == 0
 
             return res
 
+
+
     def propagate_relu6(self, relu6: nn.ReLU6) -> 'AbstractBox':
-        diag_ub = torch.zeros_like(self.lb)
-        diag_lb = torch.zeros_like(self.lb)
-        new_bias_ub = torch.zeros_like(self.lb)
-        new_bias_lb = torch.zeros_like(self.lb)
+        lb = self.lb.reshape(-1)
+        ub = self.ub.reshape(-1)
+
+        diag_ub = torch.zeros_like(lb)
+        diag_lb = torch.zeros_like(lb)
+        new_bias_ub = torch.zeros_like(lb)
+        new_bias_lb = torch.zeros_like(lb)
 
         # Slope for when lb < 0, 0 < ub < 6
-        relu_slope = torch.where((self.ub - self.lb) != 0, self.ub / (self.ub - self.lb), torch.tensor(0.0))
+        relu_slope = torch.where((ub - lb) != 0, ub / (ub - lb), torch.tensor(0.0))
 
         # Slope for 0 < lb < 6, ub > 6
-        relu6_slope_1 = torch.where((self.ub - self.lb) != 0, (6-self.lb)/(self.ub - self.lb), torch.tensor(0.0))
+        relu6_slope_1 = torch.where((ub - lb) != 0, (6-lb)/(ub - lb), torch.tensor(0.0))
 
         # First Slope for lb < 0, ub > 6
-        relu6_slope_2a = torch.where((self.ub - self.lb) != 0, (6/(6-self.lb)), torch.tensor(0.0))
+        relu6_slope_2a = torch.where((ub - lb) != 0, (6/(6-lb)), torch.tensor(0.0))
 
         # Second Slope for lb < 0, ub > 6
-        relu6_slope_2b = torch.where((self.ub - self.lb) != 0, (6/self.ub), torch.tensor(0.0))
+        relu6_slope_2b = torch.where((ub - lb) != 0, (6/ub), torch.tensor(0.0))
 
         # Case lb > 6
-        diag_ub += 6*(self.lb > 0)
-        diag_lb += 6*(self.lb > 0)
+        diag_ub += 6*(lb > 0)
+        diag_lb += 6*(lb > 0)
 
 
         # Case lb < 0, 0 < ub < 6
-        crossingReluub = torch.logical_and(self.ub>0, self.ub < 6)
-        crossingRelu = torch.logical_and(self.lb<0, crossingReluub)
+        crossingReluub = torch.logical_and(ub>0, ub < 6)
+        crossingRelu = torch.logical_and(lb<0, crossingReluub)
 
         # ub <= -lb
-        diag_ub += crossingRelu * (self.ub <= -self.lb) * relu_slope
-        new_bias_ub -= crossingRelu * (self.ub <= -self.lb) * relu_slope * self.lb
+        diag_ub += crossingRelu * (ub <= -lb) * relu_slope
+        new_bias_ub -= crossingRelu * (ub <= -lb) * relu_slope * lb
 
         # ub > -lb
-        diag_lb += crossingRelu * (self.ub > -self.lb) * torch.ones_like(self.lb)
-        diag_ub += crossingRelu * (self.ub > -self.lb) * relu_slope
-        new_bias_ub -= crossingRelu * (self.ub > - self.lb) * relu_slope * self.lb
+        diag_lb += crossingRelu * (ub > -lb) * torch.ones_like(lb)
+        diag_ub += crossingRelu * (ub > -lb) * relu_slope
+        new_bias_ub -= crossingRelu * (ub > - lb) * relu_slope * lb
 
         # Case 0 < lb < 6, ub > 6
-        crossingRelulb =  torch.logical_and(self.lb > 0, self.lb < 6)
-        crossingRelu6Partial = torch.logical_and(crossingRelulb, self.ub > 6)
+        crossingRelulb =  torch.logical_and(lb > 0, lb < 6)
+        crossingRelu6Partial = torch.logical_and(crossingRelulb, ub > 6)
 
 
         # 6-lb <= ub - 6
-        diag_lb += crossingRelu6Partial * (6-self.lb <= self.ub - 6) * relu6_slope_1
-        new_bias_lb += crossingRelu6Partial * (6-self.lb <= self.ub - 6) * (6 - relu6_slope_1 * self.ub)
-        diag_ub += crossingRelu6Partial * (6-self.lb <= self.ub - 6) * 6
+        diag_lb += crossingRelu6Partial * (6-lb <= ub - 6) * relu6_slope_1
+        new_bias_lb += crossingRelu6Partial * (6-lb <= ub - 6) * (6 - relu6_slope_1 * ub)
+        diag_ub += crossingRelu6Partial * (6-lb <= ub - 6) * 6
 
         # 6-lb > ub - 6
-        diag_lb += crossingRelu6Partial * (6-self.lb > self.ub - 6) * relu6_slope_1
-        new_bias_lb += crossingRelu6Partial * (6-self.lb > self.ub - 6) * (6 - relu6_slope_1 * self.ub)
-        diag_ub += crossingRelu6Partial * (6-self.lb > self.ub - 6) * torch.ones_like(self.lb)
+        diag_lb += crossingRelu6Partial * (6-lb > ub - 6) * relu6_slope_1
+        new_bias_lb += crossingRelu6Partial * (6-lb > ub - 6) * (6 - relu6_slope_1 * ub)
+        diag_ub += crossingRelu6Partial * (6-lb > ub - 6) * torch.ones_like(lb)
 
         # Case lb < 0, ub > 6
-        crossingRelu6Full = torch.logical_and(self.lb < 0, self.ub > 6)
+        crossingRelu6Full = torch.logical_and(lb < 0, ub > 6)
 
         #diag_ub += crossingRelu6Full * 6
 
@@ -194,12 +311,12 @@ class AbstractBox:
         diag_lb += crossingRelu6Full * relu6_slope_2b
 
         # ub <= 6-lb
-        #diag_ub += crossingRelu6Full * (self.ub <= 6-self.lb) * relu6_slope_2a
-        #new_bias_ub +=  crossingRelu6Full * (self.ub <= 6-self.lb) * 6 * (1 - relu6_slope_2a)
+        #diag_ub += crossingRelu6Full * (ub <= 6-lb) * relu6_slope_2a
+        #new_bias_ub +=  crossingRelu6Full * (ub <= 6-lb) * 6 * (1 - relu6_slope_2a)
 
         # ub > 6-lb
-        #diag_ub += crossingRelu6Full * (self.ub > 6-self.lb) * 6
-        #diag_lb += crossingRelu6Full * (self.ub > 6-self.lb) * relu6_slope_2b
+        #diag_ub += crossingRelu6Full * (ub > 6-lb) * 6
+        #diag_lb += crossingRelu6Full * (ub > 6-lb) * relu6_slope_2b
 
         new_lb = relu6(self.lb)
         new_ub = relu6(self.ub)
@@ -223,27 +340,29 @@ class AbstractBox:
         )
 
     def propagate_relu(self, relu: nn.ReLU) -> 'AbstractBox':
-        diag_ub = torch.zeros_like(self.lb)
-        diag_lb = torch.zeros_like(self.lb)
-        new_bias_ub = torch.zeros_like(self.lb)
+        lb = self.lb.reshape(-1)
+        ub = self.ub.reshape(-1)
+        diag_ub = torch.zeros_like(lb)
+        diag_lb = torch.zeros_like(lb)
+        new_bias_ub = torch.zeros_like(lb)
 
-        slope = torch.where((self.ub - self.lb) != 0, self.ub / (self.ub - self.lb), torch.tensor(0.0))
+        slope = torch.where((ub - lb) != 0, ub / (ub - lb), torch.tensor(0.0))
 
         # Case l > 0:
-        diag_ub += (self.lb > 0)
-        diag_lb += (self.lb > 0)
+        diag_ub += (lb > 0)
+        diag_lb += (lb > 0)
 
         # Case l < 0 && u > 0
-        crossing = torch.logical_and(self.lb < 0, self.ub > 0)
+        crossing = torch.logical_and(lb < 0, ub > 0)
 
         # u <= -l
-        diag_ub += crossing * (self.ub <= -self.lb) * slope
-        new_bias_ub -= crossing * (self.ub <= -self.lb) * slope * self.lb
+        diag_ub += crossing * (ub <= -lb) * slope
+        new_bias_ub -= crossing * (ub <= -lb) * slope * lb
 
         # u > -l
-        diag_lb += crossing * (self.ub > -self.lb) * torch.ones_like(self.lb)
-        diag_ub += crossing * (self.ub > -self.lb) * slope
-        new_bias_ub -= crossing * (self.ub > - self.lb) * slope * self.lb
+        diag_lb += crossing * (ub > -lb) * torch.ones_like(lb)
+        diag_ub += crossing * (ub > -lb) * slope
+        new_bias_ub -= crossing * (ub > - lb) * slope * lb
 
         # strictly negative case doesn't contribute anything
         new_weight_lb = torch.diag(diag_lb.view(-1))

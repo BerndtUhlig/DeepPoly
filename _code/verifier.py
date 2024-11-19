@@ -37,7 +37,7 @@ def propagate(model, box) -> AbstractBox:
             box.init_lb = box.init_lb.flatten()
             box.init_ub = box.init_ub.flatten()
         elif isinstance(layer, nn.Conv2d):
-            pass
+            box = box.propagate_conv(layer)
         elif isinstance(layer, nn.Linear):
             box = box.propagate_linear(layer)
         elif isinstance(layer, nn.ReLU):

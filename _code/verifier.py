@@ -4,6 +4,7 @@ import torch.nn as nn
 from AbstractBox import *
 from networks import get_network
 from utils.loading import parse_spec
+from skip_block import SkipBlock
 
 DEVICE = "cpu"
 
@@ -44,6 +45,8 @@ def propagate(model, box) -> AbstractBox:
             box = box.propagate_relu(layer)
         elif isinstance(layer, nn.ReLU6):
             box = box.propagate_relu6(layer)
+        elif isinstance(layer, SkipBlock):
+            box = box.propagate_skip(layer)
         else:
             raise NotImplementedError(f'Unsupported layer type: {type(layer)}')
     return box

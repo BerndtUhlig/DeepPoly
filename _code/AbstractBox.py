@@ -109,24 +109,24 @@ class AbstractBox:
             prev_bias_ub = predecessor.bias_ub
             prev_bias_lb = predecessor.bias_lb
 
-            curr_deppest_ub = curr_weight_ub.pop(max(curr_weight_ub.keys()))
-            curr_deppest_lb = curr_weight_lb.pop(max(curr_weight_lb.keys()))
+            curr_deepest_ub = curr_weight_ub.pop(max(curr_weight_ub.keys()))
+            curr_deepest_lb = curr_weight_lb.pop(max(curr_weight_lb.keys()))
 
-            curr_bias_ub = torch.clamp(curr_deppest_ub, min=0.) @ prev_bias_ub + \
-                           torch.clamp(curr_deppest_ub, max=0.) @ prev_bias_lb + \
+            curr_bias_ub = torch.clamp(curr_deepest_ub, min=0.) @ prev_bias_ub + \
+                           torch.clamp(curr_deepest_ub, max=0.) @ prev_bias_lb + \
                             + curr_bias_ub
 
-            curr_bias_lb = torch.clamp(curr_deppest_lb, min=0.) @ prev_bias_lb + \
-                           torch.clamp(curr_deppest_lb, max=0.) @ prev_bias_ub + \
+            curr_bias_lb = torch.clamp(curr_deepest_lb, min=0.) @ prev_bias_lb + \
+                           torch.clamp(curr_deepest_lb, max=0.) @ prev_bias_ub + \
                             + curr_bias_lb
 
             for layer in prev_weight_ub.keys():
 
 
-                new_ub = torch.clamp(curr_deppest_ub, min=0) @ prev_weight_ub[layer] + \
-                         torch.clamp(curr_deppest_ub, max=0) @ prev_weight_lb[layer]
-                new_lb = torch.clamp(curr_deppest_lb, min=0) @ prev_weight_lb[layer] + \
-                         torch.clamp(curr_deppest_lb, max=0) @ prev_weight_ub[layer]
+                new_ub = torch.clamp(curr_deepest_ub, min=0) @ prev_weight_ub[layer] + \
+                         torch.clamp(curr_deepest_ub, max=0) @ prev_weight_lb[layer]
+                new_lb = torch.clamp(curr_deepest_lb, min=0) @ prev_weight_lb[layer] + \
+                         torch.clamp(curr_deepest_lb, max=0) @ prev_weight_ub[layer]
                 if layer in curr_weight_ub:
                     curr_weight_ub[layer] += new_ub
                 else:
@@ -360,16 +360,19 @@ class AbstractBox:
                 box = box.propagate_linear(layer)
             elif isinstance(layer, nn.ReLU):
                 box = box.propagate_relu(layer)
+            elif isinstance(layer, nn.ReLU6):
+                box = box.propagate_relu6(layer)
             else:
                 raise NotImplementedError(f'Unsupported layer type: {type(layer)}')
 
         box.ub += init_box.ub
         box.lb += init_box.lb
-        box.weight_ub[max(self.weight_ub.keys())] = torch.eye(len(self.ub))
-        box.weight_lb[max(self.weight_lb.keys())] = torch.eye(len(self.lb))
-        # box.lb += init_box.lb
-        # box.ub += init_box.ub
+        box.weight_ub[max(self.weight_ub.keys()) + 1] = torch.eye(len(self.ub))
+        box.weight_lb[max(self.weight_lb.keys()) + 1] = torch.eye(len(self.lb))
+
         return box
+
+
     def propagate_relu(self, relu: nn.ReLU) -> 'AbstractBox':
         lb = self.lb.reshape(-1)
         ub = self.ub.reshape(-1)

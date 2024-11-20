@@ -4,6 +4,8 @@ from typing import Dict
 import numpy as np
 import torch.nn.functional as F
 
+from _code.skip_block import SkipBlock
+
 
 def convmtx2(kernel, input_shape, stride=1, padding=0):
     in_channels, in_height, in_width = input_shape
@@ -350,6 +352,24 @@ class AbstractBox:
             predecessor=self
         )
 
+    def propagate_skip(self, skip: SkipBlock) -> 'AbstractBox':
+        init_box = self
+        box = self
+        for idx, layer in enumerate(skip.path):
+            if isinstance(layer, nn.Linear):
+                box = box.propagate_linear(layer)
+            elif isinstance(layer, nn.ReLU):
+                box = box.propagate_relu(layer)
+            else:
+                raise NotImplementedError(f'Unsupported layer type: {type(layer)}')
+
+        box.ub += init_box.ub
+        box.lb += init_box.lb
+        box.weight_ub[max(self.weight_ub.keys())] = torch.eye(len(self.ub))
+        box.weight_lb[max(self.weight_lb.keys())] = torch.eye(len(self.lb))
+        # box.lb += init_box.lb
+        # box.ub += init_box.ub
+        return box
     def propagate_relu(self, relu: nn.ReLU) -> 'AbstractBox':
         lb = self.lb.reshape(-1)
         ub = self.ub.reshape(-1)

@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+from typing import Dict
 import numpy as np
 import torch.nn.functional as F
 
@@ -57,8 +58,8 @@ class AbstractBox:
             init_ub: torch.Tensor,
             lb: torch.Tensor = None,
             ub: torch.Tensor = None,
-            weight_lb: torch.Tensor = None,
-            weight_ub: torch.Tensor = None,
+            weight_lb: Dict[int, torch.Tensor] = None,
+            weight_ub: Dict[int, torch.Tensor] = None,
             bias_lb: torch.Tensor = None,
             bias_ub: torch.Tensor = None,
             predecessor: 'AbstractBox' = None
@@ -94,8 +95,8 @@ class AbstractBox:
 
     def backsubstitute(self):
         current = self
-        curr_weight_ub = current.weight_ub
-        curr_weight_lb = current.weight_lb
+        curr_weight_ub = current.weight_ub.copy()
+        curr_weight_lb = current.weight_lb.copy()
         curr_bias_ub = current.bias_ub
         curr_bias_lb = current.bias_lb
 
@@ -106,28 +107,38 @@ class AbstractBox:
             prev_bias_ub = predecessor.bias_ub
             prev_bias_lb = predecessor.bias_lb
 
-            curr_bias_ub = torch.clamp(curr_weight_ub, min=0.) @ prev_bias_ub + \
-                           torch.clamp(curr_weight_ub, max=0.) @ prev_bias_lb + \
+            curr_deppest_ub = curr_weight_ub.pop(max(curr_weight_ub.keys()))
+            curr_deppest_lb = curr_weight_lb.pop(max(curr_weight_lb.keys()))
+
+            curr_bias_ub = torch.clamp(curr_deppest_ub, min=0.) @ prev_bias_ub + \
+                           torch.clamp(curr_deppest_ub, max=0.) @ prev_bias_lb + \
                             + curr_bias_ub
 
-            curr_bias_lb = torch.clamp(curr_weight_lb, min=0.) @ prev_bias_lb + \
-                           torch.clamp(curr_weight_lb, max=0.) @ prev_bias_ub + \
+            curr_bias_lb = torch.clamp(curr_deppest_lb, min=0.) @ prev_bias_lb + \
+                           torch.clamp(curr_deppest_lb, max=0.) @ prev_bias_ub + \
                             + curr_bias_lb
 
-            curr_weight_ub = torch.clamp(curr_weight_ub, min=0) @ prev_weight_ub + \
-                             torch.clamp(curr_weight_ub, max=0) @ prev_weight_lb
+            for layer in prev_weight_ub.keys():
 
 
+                new_ub = torch.clamp(curr_deppest_ub, min=0) @ prev_weight_ub[layer] + \
+                         torch.clamp(curr_deppest_ub, max=0) @ prev_weight_lb[layer]
+                new_lb = torch.clamp(curr_deppest_lb, min=0) @ prev_weight_lb[layer] + \
+                         torch.clamp(curr_deppest_lb, max=0) @ prev_weight_ub[layer]
+                if layer in curr_weight_ub:
+                    curr_weight_ub[layer] += new_ub
+                else:
+                    curr_weight_ub[layer] = new_ub
 
-            curr_weight_lb = torch.clamp(curr_weight_lb, min=0) @ prev_weight_lb + \
-                             torch.clamp(curr_weight_lb, max=0) @ prev_weight_ub
-
-
+                if layer in curr_weight_lb:
+                    curr_weight_lb[layer] += new_lb
+                else:
+                    curr_weight_lb[layer] = new_lb
 
             current = current.predecessor
 
 
-        return curr_weight_ub, curr_bias_ub, curr_weight_lb, curr_bias_lb
+        return curr_weight_ub[1], curr_bias_ub, curr_weight_lb[1], curr_bias_lb
 
     def propagate_linear(self, fc: nn.Linear) -> 'AbstractBox':
         if self.weight_ub is None:
@@ -148,8 +159,8 @@ class AbstractBox:
                 ub=res_ub,
                 init_lb=self.init_lb,
                 init_ub=self.init_ub,
-                weight_lb=fc.weight,
-                weight_ub=fc.weight,
+                weight_lb={1: fc.weight},
+                weight_ub={1: fc.weight},
                 bias_lb=fc.bias if fc.bias is not None else torch.zeros((fc.out_features, 1)),
                 bias_ub=fc.bias if fc.bias is not None else torch.zeros((fc.out_features, 1)),
                 predecessor=None
@@ -160,8 +171,8 @@ class AbstractBox:
                 self.init_ub,
                 lb=None,
                 ub=None,
-                weight_lb=fc.weight,
-                weight_ub=fc.weight,
+                weight_lb={max(self.weight_lb.keys()) + 1: fc.weight},
+                weight_ub={max(self.weight_ub.keys()) + 1: fc.weight},
                 bias_lb=fc.bias if fc.bias is not None else torch.zeros((fc.out_features,)),
                 bias_ub=fc.bias if fc.bias is not None else torch.zeros((fc.out_features,)),
                 predecessor=self
@@ -210,8 +221,8 @@ class AbstractBox:
                 ub=res_ub.reshape(output_shape),
                 init_lb=self.lb.reshape(-1),
                 init_ub=self.ub.reshape(-1),
-                weight_lb=w,
-                weight_ub=w,
+                weight_lb={1: w},
+                weight_ub={1: w},
                 bias_lb=bias,
                 bias_ub=bias,
                 predecessor=None
@@ -222,8 +233,8 @@ class AbstractBox:
                 self.init_ub,
                 lb=None,
                 ub=None,
-                weight_lb=w,
-                weight_ub=w,
+                weight_lb={max(self.weight_lb.keys()) + 1: w},
+                weight_ub={max(self.weight_ub.keys()) + 1: w},
                 bias_lb=conv.bias.view(-1, 1).repeat(1, out_height * out_width).flatten(),
                 bias_ub=conv.bias.view(-1, 1).repeat(1, out_height * out_width).flatten(),
                 predecessor=self
@@ -236,8 +247,8 @@ class AbstractBox:
             w_neg_lb = torch.clamp(weight_lb, max=0)  # Negative weights
             w_neg_ub = torch.clamp(weight_ub, max=0)  # Negative weights
 
-            res.lb = torch.matmul(w_pos_lb, res.init_lb) + torch.matmul(w_neg_lb, res.init_ub) + bias_lb
-            res.ub = torch.matmul(w_pos_ub, res.init_ub) + torch.matmul(w_neg_ub, res.init_lb) + bias_ub
+            res.lb = w_pos_lb @ res.init_lb + w_neg_lb @ res.init_ub + bias_lb
+            res.ub = w_pos_ub @ res.init_ub + w_neg_ub @ res.init_lb + bias_ub
             res.lb = res.lb.reshape(output_shape)
             res.ub = res.ub.reshape(output_shape)
 
@@ -332,8 +343,8 @@ class AbstractBox:
             ub=new_ub,
             init_lb=self.init_lb,
             init_ub=self.init_ub,
-            weight_lb=new_weight_lb,
-            weight_ub=new_weight_ub,
+            weight_lb={max(self.weight_lb.keys()) + 1: new_weight_lb},
+            weight_ub={max(self.weight_ub.keys()) + 1: new_weight_ub},
             bias_lb=new_bias_lb,
             bias_ub=new_bias_ub,
             predecessor=self
@@ -378,8 +389,8 @@ class AbstractBox:
             ub=new_ub,
             init_lb=self.init_lb,
             init_ub=self.init_ub,
-            weight_lb=new_weight_lb,
-            weight_ub=new_weight_ub,
+            weight_lb={max(self.weight_lb.keys()) + 1: new_weight_lb},
+            weight_ub={max(self.weight_ub.keys()) + 1: new_weight_ub},
             bias_lb=torch.zeros_like(new_bias_ub),
             bias_ub=new_bias_ub,
             predecessor=self

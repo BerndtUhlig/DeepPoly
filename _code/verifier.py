@@ -1,7 +1,10 @@
 import argparse
 import torch
 import torch.nn as nn
+from torch import optim
+
 from AbstractBox import *
+from _code.DeepPolyNN import DeepPolyNN
 from networks import get_network
 from utils.loading import parse_spec
 from skip_block import SkipBlock
@@ -20,14 +23,28 @@ def analyze(
     :param true_label: True label of the input.
     :return: True if the network is verified, False otherwise.
     """
-    box = AbstractBox.construct_initial_box(inputs, eps)
-    box = propagate(net, box)
+    deepPolyNet = DeepPolyNN(net,eps,true_label,inputs)
+    print("PARAMETERS")
+    print(deepPolyNet.parameters())
+    optimizer = optim.AdamW(deepPolyNet.parameters(), lr=1.5)
 
-    test = box.lb[true_label]
-    res = test > max([ub for i, ub in enumerate(box.ub) if i != true_label])
+    for i in range(100):
+        optimizer.zero_grad()
+        lb, ub = deepPolyNet(inputs)
+        true_lb = lb[true_label]
+        if true_lb > max([ub for i, ub in enumerate(ub) if i != true_label]):
+            return True
 
-    return res
+        # Exclude the true interval
+        mask = torch.arange(len(lb)) != true_label
 
+        # Compute penalties for intervals whose upper bound is greater than the true lower bound
+
+        loss = torch.clamp(ub[mask] - true_lb, min=0).sum()
+        loss.backward()
+        optimizer.step()
+
+    return False
 
 def propagate(model, box) -> AbstractBox:
     print(model)

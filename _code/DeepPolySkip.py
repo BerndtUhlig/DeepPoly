@@ -30,7 +30,8 @@ class DeepPolySkip(DeepPolyLayer):
             predecessor = layer
         self.path = layers
 
-    def forward(self, lower_bound, upper_bound):
+    def forward(self, bounds):
+        lower_bound, upper_bound = bounds
         init_lb = lower_bound
         init_ub = upper_bound
         curr_lb = lower_bound

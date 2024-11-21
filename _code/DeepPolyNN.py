@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 
 from _code.DeepPolyConv import DeepPolyConv
+from _code.DeepPolyFlatten import DeepPolyFlatten
 from _code.DeepPolyInit import DeepPolyInit
 from _code.DeepPolyLinear import DeepPolyLinear
 from _code.DeepPolyReLU import DeepPolyReLU
@@ -17,24 +18,42 @@ class DeepPolyNN(torch.nn.Module):
         self.eps = eps
         self.init_ub = input + eps
         self.init_lb = input - eps
+        self.init_lb.flatten()
+        self.init_ub.flatten()
         layers = [DeepPolyInit(self.eps)]
         predecessor = None
+        prevlayer = None
+        polyLayer = None
+        print("START DEEPPOLY NETWORK CONSTRUCTION")
         for idx, layer in enumerate(network):
-            if isinstance(layer, nn.Linear):
-                layers.append(DeepPolyLinear(layer, predecessor, self.init_lb, self.init_ub))
+            if isinstance(layer, nn.Flatten):
+                print(f"LAYER NO: {idx} - FLATTEN")
+                layers.append(DeepPolyFlatten())
+            elif isinstance(layer, nn.Linear):
+                print(f"LAYER NO: {idx} - LINEAR")
+                polyLayer = DeepPolyLinear(layer, predecessor, self.init_lb, self.init_ub)
+                layers.append(polyLayer)
             elif isinstance(layer, nn.ReLU):
-                layers.append(DeepPolyReLU(layer, predecessor, self.init_lb, self.init_ub, predecessor.out_features))
+                print(f"LAYER NO: {idx} - RELU")
+                polyLayer = DeepPolyReLU(layer, predecessor, self.init_lb, self.init_ub, prevlayer.out_features)
+                layers.append(polyLayer)
             elif isinstance(layer, nn.ReLU6):
-                layers.append(DeepPolyRelu6(layer, predecessor, self.init_lb, self.init_ub, predecessor.out_features))
-
+                print(f"LAYER NO: {idx} - RELU6")
+                polyLayer = DeepPolyRelu6(layer, predecessor, self.init_lb, self.init_ub, prevlayer.out_features)
+                layers.append(polyLayer)
             elif isinstance(layer, nn.Conv2d):
-                layers.append(DeepPolyConv(layer, predecessor, self.init_lb, self.init_ub))
+                print(f"LAYER NO: {idx} - CONV")
+                polyLayer = DeepPolyConv(layer, predecessor, self.init_lb, self.init_ub)
+                layers.append(polyLayer)
             elif isinstance(layer, SkipBlock):
-                layers.append(DeepPolySkip(layer, predecessor, self.init_lb, self.init_ub))
+                print(f"LAYER NO: {idx} - SKIPBLOCK")
+                polyLayer = DeepPolySkip(layer, predecessor, self.init_lb, self.init_ub)
+                layers.append(polyLayer)
             else:
                 raise NotImplementedError(f'Unsupported layer type: {type(layer)} in DeepPolyNN')
-
-            predecessor = layer
+            prevlayer = layer
+            predecessor = polyLayer
+        print(f"LAYER CONSTRUCTION FINISHED")
         self.net = nn.Sequential(*layers)
 
     def forward(self, x):

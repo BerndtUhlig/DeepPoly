@@ -26,7 +26,8 @@ class DeepPolyLinear(DeepPolyLayer):
 
 
 
-    def forward(self, lower_bound, upper_bound):
+    def forward(self, bounds):
+        lower_bound, upper_bound = bounds
         if self.predecessor is None:
             # Separate the positive and negative weights
             w_pos = torch.clamp(self.original_weight, min=0)  # Positive weights

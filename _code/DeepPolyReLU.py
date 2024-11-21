@@ -13,12 +13,16 @@ class DeepPolyReLU(DeepPolyLayer):
         self.init_lb = init_lb
         self.lb = self.init_lb
         self.ub = self.init_ub
+        self.weight_ub = {}
+        self.weight_lb = {max(self.predecessor.weight_lb) +1 : torch.zeros(1)}
+        self.weight_ub = {max(self.predecessor.weight_ub) + 1: torch.zeros(1)}
         self.relu = relu
         self.alpha = torch.nn.Parameter(data=torch.randn(in_features), requires_grad=True)
 
 
 
-    def forward(self, lower_bound, upper_bound):
+    def forward(self, bounds):
+        lower_bound, upper_bound = bounds
         lb = lower_bound.reshape(-1)
         ub = upper_bound.reshape(-1)
 
@@ -53,8 +57,8 @@ class DeepPolyReLU(DeepPolyLayer):
 
         assert (new_lb > new_ub).sum() == 0
 
-        self.weight_lb = {max(self.predecessor.weight_lb.keys())+1: new_weight_lb},
-        self.weight_ub = {max(self.predecessor.weight_ub.keys()) + 1: new_weight_ub},
+        self.weight_lb = {max(self.predecessor.weight_lb.keys())+1: new_weight_lb}
+        self.weight_ub = {max(self.predecessor.weight_ub.keys()) + 1: new_weight_ub}
         self.bias_lb = torch.zeros_like(new_bias_ub)
         self.bias_ub = new_bias_ub
 

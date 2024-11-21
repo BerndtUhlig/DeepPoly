@@ -23,14 +23,18 @@ def analyze(
     :param true_label: True label of the input.
     :return: True if the network is verified, False otherwise.
     """
+    print(net)
+
     deepPolyNet = DeepPolyNN(net,eps,true_label,inputs)
     print("PARAMETERS")
     print(deepPolyNet.parameters())
     optimizer = optim.AdamW(deepPolyNet.parameters(), lr=1.5)
 
     for i in range(100):
+
         optimizer.zero_grad()
         lb, ub = deepPolyNet(inputs)
+        print(f"EPOCH {i}: LOWER BOUND: {lb}, UPPER BOUND: {ub}")
         true_lb = lb[true_label]
         if true_lb > max([ub for i, ub in enumerate(ub) if i != true_label]):
             return True

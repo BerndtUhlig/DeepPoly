@@ -22,7 +22,8 @@ class DeepPolyRelu6(DeepPolyLayer):
 
 
 
-    def forward(self, lower_bound, upper_bound):
+    def forward(self, bounds):
+        lower_bound, upper_bound = bounds
         lb = lower_bound.reshape(-1)
         ub = upper_bound.reshape(-1)
 

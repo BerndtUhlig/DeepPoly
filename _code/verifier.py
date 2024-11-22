@@ -106,26 +106,23 @@ def analyze(
     _, params = initialize_net(inputs.shape, net)
     init_box = AbstractBox.construct_initial_box(inputs, eps)
     # if not params:
-    box = propagate(net, init_box)
+    box = propagate(net, init_box,true_label)
     true_lb = box.lb[true_label]
     if not params:
         return true_lb > max([ub for i, ub in enumerate(box.ub) if i != true_label])
     optimizer = optim.AdamW(params, lr=1)
     for i in range(500):
         optimizer.zero_grad()
-        box = propagate(net, init_box)
+        box = propagate(net, init_box,true_label)
         assert (box.lb > box.ub).sum() == 0
-        true_lb = box.lb[true_label]
-        if true_lb > max([ub for i, ub in enumerate(box.ub) if i != true_label]):
-            return True
-        mask = torch.arange(len(box.lb)) != true_label
-        ubs = box.ub[mask]
-        diffs = ubs - true_lb
-        diffs = torch.clamp(diffs, min=0)
+        ubs = box.ub
+        diffs = torch.clamp(ubs, min=0)
         loss = diffs.sum()
         print(loss)
         loss.backward()
         optimizer.step()
+        if (ubs < 0).all():
+            return True
 
     # if true_lb > max([ub for i, ub in enumerate(ub) if i != true_label]):
     #     return True
@@ -142,7 +139,7 @@ def analyze(
 
     return False
 
-def propagate(model, box) -> AbstractBox:
+def propagate(model, box, true_label) -> AbstractBox:
     # print(model)
     for layer in model:
         if isinstance(layer, nn.Flatten):
@@ -163,6 +160,7 @@ def propagate(model, box) -> AbstractBox:
         else:
             raise NotImplementedError(f'Unsupported layer type: {type(layer)}')
         # print(f"OLD: {box.lb, box.ub}")
+    box = box.propagate_loss(true_label=true_label)
     return box
 
 

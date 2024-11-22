@@ -202,8 +202,36 @@ class AbstractBox:
 
             return res
 
+    def propagate_loss(self, true_label) -> 'AbstractBox':
+        new_weight_ub = torch.ones(len(self.ub)-1,len(self.ub))
+        new_weight_lb = torch.ones(len(self.ub)-1,len(self.ub))
+        new_weight_ub[:,true_label] = -1
+        new_weight_lb[:,true_label] = -1
 
+        res = AbstractBox(
+            self.init_lb,
+            self.init_ub,
+            lb=None,
+            ub=None,
+            weight_lb={max(self.weight_lb.keys()) + 1: new_weight_lb},
+            weight_ub={max(self.weight_ub.keys()) + 1: new_weight_ub},
+            bias_lb=torch.zeros(len(self.lb)-1),
+            bias_ub=torch.zeros(len(self.ub)-1),
+            predecessor=self
+        )
+        weight_ub, bias_ub, weight_lb, bias_lb = res.backsubstitute()
 
+        w_pos_lb = torch.clamp(weight_lb, min=0)  # Positive weights
+        w_pos_ub = torch.clamp(weight_ub, min=0)  # Positive weights
+        w_neg_lb = torch.clamp(weight_lb, max=0)  # Negative weights
+        w_neg_ub = torch.clamp(weight_ub, max=0)  # Negative weights
+
+        res.lb = w_pos_lb @ res.init_lb + w_neg_lb @ res.init_ub + bias_lb
+        res.ub = w_pos_ub @ res.init_ub + w_neg_ub @ res.init_lb + bias_ub
+
+        assert (res.lb > res.ub).sum() == 0
+
+        return res
 
     def propagate_conv(self, conv: nn.Conv2d) -> 'AbstractBox':
         w, output_shape = convmtx2(

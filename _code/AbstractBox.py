@@ -18,7 +18,7 @@ def calc_out_shape(input_shape, stride, padding, kernel):
     return out_channels, out_height, out_width
 
 
-def convmtx2(self, kernel, input_shape, stride=1, padding=0):
+def convmtx2(kernel, input_shape, stride=1, padding=0):
     in_channels, in_height, in_width = input_shape
     out_channels, out_height, out_width = calc_out_shape(input_shape, stride, padding, kernel)
     _, _, kernel_h, kernel_w = kernel.shape
@@ -277,67 +277,40 @@ class AbstractBox:
         new_bias_ub = torch.zeros_like(lb)
         new_bias_lb = torch.zeros_like(lb)
 
-        # Slope for when lb < 0, 0 < ub < 6
-        relu_slope = torch.where((ub - lb) != 0, ub / (ub - lb), torch.tensor(0.0))
+        # l > 6
+        new_bias_ub += (lb > 6) * 6
+        new_bias_lb += (lb > 6) * 6
 
-        # Slope for 0 < lb < 6, ub > 6
-        relu6_slope_1 = torch.where((ub - lb) != 0, (6-lb)/(ub - lb), torch.tensor(0.0))
+        # Case 0 < lb < 6 && 0 < ub < 6
+        identity_lb = torch.logical_and(lb > 0, lb < 6)
+        identity_ub = torch.logical_and(ub > 0, ub < 6)
+        identity = torch.logical_and(identity_lb, identity_ub)
+        diag_ub += identity * torch.ones_like(lb)
+        diag_lb += identity * torch.ones_like(lb)
 
-        # First Slope for lb < 0, ub > 6
-        relu6_slope_2a = torch.where((ub - lb) != 0, (6/(6-lb)), torch.tensor(0.0))
+        # l < 0 && 0 < u < 6
+        slope = torch.where((ub - lb) != 0, ub / (ub - lb), torch.tensor(0.0))
+        like_relu = torch.logical_and(lb < 0, torch.logical_and(0 < ub, ub < 6))
+        diag_ub += like_relu * slope
+        new_bias_ub -= like_relu * slope * lb
+        diag_lb += like_relu * torch.sigmoid(relu6.alpha1)
 
-        # Second Slope for lb < 0, ub > 6
-        relu6_slope_2b = torch.where((ub - lb) != 0, (6/ub), torch.tensor(0.0))
+        # 0 < l < 6 && u > 6
+        slope = torch.where((ub - lb) != 0, (6-lb) / (ub - lb), torch.tensor(0.0))
+        like_flipped_relu = torch.logical_and(ub > 6, torch.logical_and(0 < lb, lb < 6))
+        diag_lb += like_flipped_relu * slope
+        new_bias_lb += like_flipped_relu * (6-slope*ub)
+        diag_ub += like_flipped_relu * torch.sigmoid(relu6.alpha2)
+        new_bias_ub += like_flipped_relu * 6 * (1-torch.sigmoid(relu6.alpha2))
 
-        # Case lb > 6
-        diag_ub += 6*(lb > 0)
-        diag_lb += 6*(lb > 0)
+        # l < 0 && u > 6
+        alpha1_ub = 6 / ub
+        alpha2_ub = 6 / (6-lb)
+        crossing = torch.logical_and(lb < 0, ub > 6)
+        diag_lb += crossing * torch.sigmoid(relu6.alpha1) * alpha1_ub
+        diag_ub += crossing * torch.sigmoid(relu6.alpha2) * alpha2_ub
+        new_bias_ub += crossing * 6 * (1-torch.sigmoid(relu6.alpha2) * alpha2_ub)
 
-
-        # Case lb < 0, 0 < ub < 6
-        crossingReluub = torch.logical_and(ub>0, ub < 6)
-        crossingRelu = torch.logical_and(lb<0, crossingReluub)
-
-        # ub <= -lb
-        diag_ub += crossingRelu * (ub <= -lb) * relu_slope
-        new_bias_ub -= crossingRelu * (ub <= -lb) * relu_slope * lb
-
-        # ub > -lb
-        diag_lb += crossingRelu * (ub > -lb) * torch.ones_like(lb)
-        diag_ub += crossingRelu * (ub > -lb) * relu_slope
-        new_bias_ub -= crossingRelu * (ub > - lb) * relu_slope * lb
-
-        # Case 0 < lb < 6, ub > 6
-        crossingRelulb =  torch.logical_and(lb > 0, lb < 6)
-        crossingRelu6Partial = torch.logical_and(crossingRelulb, ub > 6)
-
-
-        # 6-lb <= ub - 6
-        diag_lb += crossingRelu6Partial * (6-lb <= ub - 6) * relu6_slope_1
-        new_bias_lb += crossingRelu6Partial * (6-lb <= ub - 6) * (6 - relu6_slope_1 * ub)
-        diag_ub += crossingRelu6Partial * (6-lb <= ub - 6) * 6
-
-        # 6-lb > ub - 6
-        diag_lb += crossingRelu6Partial * (6-lb > ub - 6) * relu6_slope_1
-        new_bias_lb += crossingRelu6Partial * (6-lb > ub - 6) * (6 - relu6_slope_1 * ub)
-        diag_ub += crossingRelu6Partial * (6-lb > ub - 6) * torch.ones_like(lb)
-
-        # Case lb < 0, ub > 6
-        crossingRelu6Full = torch.logical_and(lb < 0, ub > 6)
-
-        #diag_ub += crossingRelu6Full * 6
-
-        diag_ub += crossingRelu6Full * relu6_slope_2a
-        new_bias_ub += crossingRelu6Full * 6 * (1 - relu6_slope_2a)
-        diag_lb += crossingRelu6Full * relu6_slope_2b
-
-        # ub <= 6-lb
-        #diag_ub += crossingRelu6Full * (ub <= 6-lb) * relu6_slope_2a
-        #new_bias_ub +=  crossingRelu6Full * (ub <= 6-lb) * 6 * (1 - relu6_slope_2a)
-
-        # ub > 6-lb
-        #diag_ub += crossingRelu6Full * (ub > 6-lb) * 6
-        #diag_lb += crossingRelu6Full * (ub > 6-lb) * relu6_slope_2b
 
         new_lb = relu6(self.lb)
         new_ub = relu6(self.ub)
@@ -359,6 +332,7 @@ class AbstractBox:
             bias_ub=new_bias_ub,
             predecessor=self
         )
+
 
     def propagate_skip(self, skip: SkipBlock) -> 'AbstractBox':
         init_box = self

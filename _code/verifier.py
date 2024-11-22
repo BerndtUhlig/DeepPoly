@@ -38,6 +38,14 @@ def initialize_net(input_shape, net):
                 data=torch.randn(math.prod(input_shape)),
                 requires_grad=True
             )
+            layer.alpha3 = layer.alpha = torch.nn.Parameter(
+                data=torch.randn(math.prod(input_shape)),
+                requires_grad=True
+            )
+            layer.alpha4 = layer.alpha = torch.nn.Parameter(
+                data=torch.randn(math.prod(input_shape)),
+                requires_grad=True
+            )
             params.append(layer.alpha1)
             params.append(layer.alpha2)
         elif isinstance(layer, SkipBlock):
@@ -84,7 +92,7 @@ def analyze(
     # true_label = 0
 
 
-    # print(net)
+    print(net)
 
     # deepPolyNet = DeepPolyNN(net,eps,true_label,inputs)
     # print("PARAMETERS")
@@ -97,12 +105,14 @@ def analyze(
 
     _, params = initialize_net(inputs.shape, net)
     init_box = AbstractBox.construct_initial_box(inputs, eps)
+    # if not params:
+    box = propagate(net, init_box)
+    true_lb = box.lb[true_label]
     if not params:
-        box = propagate(net, init_box)
-        true_lb = box.lb[true_label]
         return true_lb > max([ub for i, ub in enumerate(box.ub) if i != true_label])
     optimizer = optim.AdamW(params, lr=1)
-    for i in range(100):
+    for i in range(500):
+        optimizer.zero_grad()
         box = propagate(net, init_box)
         assert (box.lb > box.ub).sum() == 0
         true_lb = box.lb[true_label]

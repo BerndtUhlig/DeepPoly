@@ -7,13 +7,21 @@ import torch.nn.functional as F
 from _code.skip_block import SkipBlock
 
 
-def convmtx2(kernel, input_shape, stride=1, padding=0):
+def calc_out_shape(input_shape, stride, padding, kernel):
     in_channels, in_height, in_width = input_shape
     out_channels, _, kernel_h, kernel_w = kernel.shape
 
     # Calculate output dimensions
     out_height = ((in_height + 2 * padding - kernel_h) // stride) + 1
     out_width = ((in_width + 2 * padding - kernel_w) // stride) + 1
+
+    return out_channels, out_height, out_width
+
+
+def convmtx2(self, kernel, input_shape, stride=1, padding=0):
+    in_channels, in_height, in_width = input_shape
+    out_channels, out_height, out_width = calc_out_shape(input_shape, stride, padding, kernel)
+    _, _, kernel_h, kernel_w = kernel.shape
 
     # Initialize the convolution matrix
     conv_matrix = torch.zeros((
@@ -145,24 +153,24 @@ class AbstractBox:
     def propagate_linear(self, fc: nn.Linear) -> 'AbstractBox':
         if self.weight_ub is None:
             # Separate the positive and negative weights
-            w_pos = torch.clamp(fc.weight, min=0)  # Positive weights
-            w_neg = torch.clamp(fc.weight, max=0)  # Negative weights
+            w_pos = torch.clamp(fc.weight.detach(), min=0)  # Positive weights
+            w_neg = torch.clamp(fc.weight.detach(), max=0)  # Negative weights
 
             # Vectorized operations for the bounds
             res_lb = w_pos @ self.lb + w_neg @ self.ub
             res_ub = w_pos @ self.ub + w_neg @ self.lb
 
             if fc.bias is not None:
-                res_lb += fc.bias
-                res_ub += fc.bias
+                res_lb += fc.bias.detach()
+                res_ub += fc.bias.detach()
 
             return AbstractBox(
                 lb=res_lb,
                 ub=res_ub,
                 init_lb=self.init_lb,
                 init_ub=self.init_ub,
-                weight_lb={1: fc.weight},
-                weight_ub={1: fc.weight},
+                weight_lb={1: fc.weight.detach()},
+                weight_ub={1: fc.weight.detach()},
                 bias_lb=fc.bias if fc.bias is not None else torch.zeros((fc.out_features, 1)),
                 bias_ub=fc.bias if fc.bias is not None else torch.zeros((fc.out_features, 1)),
                 predecessor=None
@@ -175,8 +183,8 @@ class AbstractBox:
                 ub=None,
                 weight_lb={max(self.weight_lb.keys()) + 1: fc.weight},
                 weight_ub={max(self.weight_ub.keys()) + 1: fc.weight},
-                bias_lb=fc.bias if fc.bias is not None else torch.zeros((fc.out_features,)),
-                bias_ub=fc.bias if fc.bias is not None else torch.zeros((fc.out_features,)),
+                bias_lb=fc.bias.detach() if fc.bias is not None else torch.zeros((fc.out_features,)),
+                bias_ub=fc.bias.detach() if fc.bias is not None else torch.zeros((fc.out_features,)),
                 predecessor=self
             )
 
@@ -199,7 +207,7 @@ class AbstractBox:
 
     def propagate_conv(self, conv: nn.Conv2d) -> 'AbstractBox':
         w, output_shape = convmtx2(
-            conv.weight,
+            conv.weight.detach(),
             self.lb.shape,
             stride=conv.stride[0],
             padding=conv.padding[0]
@@ -212,7 +220,7 @@ class AbstractBox:
             res_lb = w_pos@self.lb.reshape(-1) + w_neg@self.ub.reshape(-1)
 
             if conv.bias is not None:
-                bias = conv.bias.view(-1, 1).repeat(1, out_height * out_width).flatten()
+                bias = conv.bias.detach().view(-1, 1).repeat(1, out_height * out_width).flatten()
                 res_lb += bias
                 res_ub += bias
             else:
@@ -237,8 +245,8 @@ class AbstractBox:
                 ub=None,
                 weight_lb={max(self.weight_lb.keys()) + 1: w},
                 weight_ub={max(self.weight_ub.keys()) + 1: w},
-                bias_lb=conv.bias.view(-1, 1).repeat(1, out_height * out_width).flatten(),
-                bias_ub=conv.bias.view(-1, 1).repeat(1, out_height * out_width).flatten(),
+                bias_lb=conv.bias.detach().view(-1, 1).repeat(1, out_height * out_width).flatten(),
+                bias_ub=conv.bias.detach().view(-1, 1).repeat(1, out_height * out_width).flatten(),
                 predecessor=self
             )
 
@@ -389,14 +397,21 @@ class AbstractBox:
         # Case l < 0 && u > 0
         crossing = torch.logical_and(lb < 0, ub > 0)
 
-        # u <= -l
-        diag_ub += crossing * (ub <= -lb) * slope
-        new_bias_ub -= crossing * (ub <= -lb) * slope * lb
+        # Upper Bound
+        diag_ub += crossing*slope
+        new_bias_ub -= crossing*slope*lb
 
-        # u > -l
-        diag_lb += crossing * (ub > -lb) * torch.ones_like(lb)
-        diag_ub += crossing * (ub > -lb) * slope
-        new_bias_ub -= crossing * (ub > - lb) * slope * lb
+        # Lower Bound
+        diag_lb += crossing * torch.sigmoid(relu.alpha)
+
+        # # u <= -l
+        # diag_ub += crossing * (ub <= -lb) * slope
+        # new_bias_ub -= crossing * (ub <= -lb) * slope * lb
+        #
+        # # u > -l
+        # diag_lb += crossing * (ub > -lb) * torch.ones_like(lb)
+        # diag_ub += crossing * (ub > -lb) * slope
+        # new_bias_ub -= crossing * (ub > - lb) * slope * lb
 
         # strictly negative case doesn't contribute anything
         new_weight_lb = torch.diag(diag_lb.view(-1))

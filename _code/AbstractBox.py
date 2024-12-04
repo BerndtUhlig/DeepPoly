@@ -4,7 +4,7 @@ from typing import Dict
 import numpy as np
 import torch.nn.functional as F
 
-from _code.skip_block import SkipBlock
+from skip_block import SkipBlock
 
 
 def calc_out_shape(input_shape, stride, padding, kernel):

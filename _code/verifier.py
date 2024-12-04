@@ -53,12 +53,7 @@ def initialize_net(input_shape, net):
             params += skip_params
     return input_shape, params
 
-
-
-
-def analyze(
-    net: torch.nn.Module, inputs: torch.Tensor, eps: float, true_label: int
-) -> bool:
+def analyze(net: torch.nn.Module, inputs: torch.Tensor, eps: float, true_label: int) -> bool:
     """
     Analyzes the given network with the given input and epsilon.
     :param net: Network to analyze.
@@ -67,76 +62,34 @@ def analyze(
     :param true_label: True label of the input.
     :return: True if the network is verified, False otherwise.
     """
-    # net = nn.Sequential(
-    #     # Layer 1: x1, x2 -> x3, x4
-    #     nn.Flatten(),
-    #     nn.Linear(2, 2, bias=False),  # This layer computes x3 and x4
-    #     nn.ReLU(),
-    #     nn.Linear(2, 2, bias=True),
-    #     nn.ReLU(),
-    #     nn.Linear(2, 2, bias=True)
-    # )
-    #
-    # net[1].weight = nn.Parameter(torch.tensor([[1.0, 1.0],
-    #                                              [1.0, -1.0]]))
-    # net[3].weight = nn.Parameter(torch.tensor([[1.0, 1.0],
-    #                                              [1.0, -1.0]]))
-    # net[3].bias = nn.Parameter(torch.tensor([-0.5, 0.0]))
-    # net[5].weight = nn.Parameter(torch.tensor([[-1.0, 1.0],
-    #                                              [0.0, 1.0]]))
-    # net[5].bias = nn.Parameter(torch.tensor([3.0, 0.0]))
-    #
-    #
-    # inputs = torch.tensor([0.0, 0.0])
-    # eps = 1.0
-    # true_label = 0
+    input_shape, params = initialize_net(inputs.shape, net)
+
+    # Add final layer
+    last_layer = nn.Linear(input_shape[0], input_shape[0] - 1, None)
+    weight = torch.eye(input_shape[0])
+    weight[:, true_label] = -1
+    weight = np.delete(weight, true_label, axis=0)
+    with torch.no_grad():
+        last_layer.weight.copy_(weight)
+    net.add_module("last layer", last_layer)
+
+    # print(net)
 
 
-    print(net)
-
-    # deepPolyNet = DeepPolyNN(net,eps,true_label,inputs)
-    # print("PARAMETERS")
-
-    # true_lb = lb[true_label]
-
-
-    # lb, ub = deepPolyNet(inputs)
-    # print(f"LOWER BOUND: {lb}, UPPER BOUND: {ub}")
-
-    _, params = initialize_net(inputs.shape, net)
     init_box = AbstractBox.construct_initial_box(inputs, eps)
-    # if not params:
     box = propagate(net, init_box,true_label)
-    true_lb = box.lb[true_label]
     if not params:
-        return true_lb > max([ub for i, ub in enumerate(box.ub) if i != true_label])
-    optimizer = optim.AdamW(params, lr=1)
-    for i in range(500):
+        return (box.ub < 0).all()
+    optimizer = optim.AdamW(params, lr=1.5)
+    for i in range(100):
         optimizer.zero_grad()
         box = propagate(net, init_box,true_label)
         assert (box.lb > box.ub).sum() == 0
-        ubs = box.ub
-        diffs = torch.clamp(ubs, min=0)
-        loss = diffs.sum()
-        print(loss)
+        loss = torch.clamp(box.ub, min=0).sum().log()
         loss.backward()
         optimizer.step()
-        if (ubs < 0).all():
+        if (box.ub < 0).all():
             return True
-
-    # if true_lb > max([ub for i, ub in enumerate(ub) if i != true_label]):
-    #     return True
-
-
-    #
-    #     # Exclude the true interval
-    #     mask = torch.arange(len(lb)) != true_label
-
-        # Compute penalties for intervals whose upper bound is greater than the true lower bound
-        # loss = torch.clamp(ub[mask] - true_lb, min=0).sum()
-        # loss.backward()
-        # optimizer.step()
-
     return False
 
 def propagate(model, box, true_label) -> AbstractBox:

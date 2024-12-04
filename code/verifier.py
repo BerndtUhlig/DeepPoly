@@ -112,8 +112,6 @@ def propagate(model, box, true_label) -> AbstractBox:
             box = box.propagate_skip(layer)
         else:
             raise NotImplementedError(f'Unsupported layer type: {type(layer)}')
-        # print(f"OLD: {box.lb, box.ub}")
-    box = box.propagate_loss(true_label=true_label)
     return box
 
 

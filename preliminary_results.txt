@@ -1,0 +1,52 @@
+net,test case,ground truth,your output,your runtime,your point
+conv_linear,img0_mnist_0.030107.txt,not verified,not verified,1.815,0
+conv_linear,img6_mnist_0.052523.txt,verified,verified,1.839,1
+fc_linear,img0_mnist_0.004477.txt,not verified,not verified,1.238,0
+fc_linear,img6_mnist_0.102748.txt,verified,verified,1.237,1
+fc6_d,img0_mnist_0.004768.txt,not verified,not verified,5.151,0
+fc6_d,img4_mnist_0.037590.txt,verified,verified,1.647,1
+fc6_d,img10_mnist_0.056404.txt,verified,verified,2.072,1
+fc6_w,img0_mnist_0.002323.txt,not verified,not verified,2.898,0
+fc6_w,img4_mnist_0.051968.txt,verified,verified,1.633,1
+fc6_w,img10_mnist_0.046423.txt,verified,verified,1.667,1
+fc_dw,img0_mnist_0.018995.txt,not verified,not verified,6.25,0
+fc_dw,img4_mnist_0.019369.txt,verified,verified,1.59,1
+fc_dw,img10_mnist_0.048601.txt,verified,verified,1.891,1
+fc6_base,img0_mnist_0.036379.txt,not verified,not verified,2.409,0
+fc6_base,img4_mnist_0.034540.txt,verified,verified,1.47,1
+fc6_base,img10_mnist_0.053394.txt,verified,verified,1.501,1
+fc_base,img0_mnist_0.018335.txt,not verified,not verified,2.22,0
+fc_base,img4_mnist_0.049512.txt,verified,verified,1.459,1
+fc_base,img10_mnist_0.072961.txt,verified,verified,1.565,1
+conv6_base,img0_cifar10_0.000593.txt,not verified,timeout (not verified),80,0
+conv6_base,img4_cifar10_0.001726.txt,verified,verified,4.882,1
+conv6_base,img10_cifar10_0.003959.txt,verified,verified,5.083,1
+fc6_dw,img0_mnist_0.012496.txt,not verified,not verified,7.087,0
+fc6_dw,img4_mnist_0.035530.txt,verified,verified,1.552,1
+fc6_dw,img10_mnist_0.052760.txt,verified,verified,1.907,1
+fc_d,img0_mnist_0.022949.txt,not verified,not verified,4.468,0
+fc_d,img4_mnist_0.045868.txt,verified,verified,1.506,1
+fc_d,img10_mnist_0.071258.txt,verified,verified,1.651,1
+fc_w,img0_mnist_0.063666.txt,not verified,not verified,2.525,0
+fc_w,img4_mnist_0.057236.txt,verified,verified,1.473,1
+fc_w,img10_mnist_0.082230.txt,verified,verified,1.501,1
+conv_d,img0_mnist_0.093947.txt,not verified,timeout (not verified),80,0
+conv_d,img4_mnist_0.073991.txt,verified,verified,5.273,1
+conv_d,img10_mnist_0.084488.txt,verified,verified,10.5,1
+conv_base,img0_mnist_0.064285.txt,not verified,not verified,73.874,0
+conv_base,img4_mnist_0.038857.txt,verified,verified,2.838,1
+conv_base,img10_mnist_0.062742.txt,verified,verified,5.772,1
+skip6,img0_mnist_0.014042.txt,not verified,not verified,2.394,0
+skip6,img4_mnist_0.075734.txt,verified,verified,1.455,1
+skip6,img10_mnist_0.090667.txt,verified,verified,1.486,1
+skip_large,img0_mnist_0.081176.txt,not verified,not verified,7.055,0
+skip_large,img4_mnist_0.033906.txt,verified,verified,1.551,1
+skip_large,img10_mnist_0.045195.txt,verified,verified,1.956,1
+skip,img0_mnist_0.023631.txt,not verified,not verified,2.322,0
+skip,img4_mnist_0.055097.txt,verified,verified,1.489,1
+skip,img10_mnist_0.100253.txt,verified,verified,1.523,1
+skip6_large,img0_mnist_0.063030.txt,not verified,not verified,7.886,0
+skip6_large,img4_mnist_0.024756.txt,verified,verified,1.773,1
+skip6_large,img10_mnist_0.035134.txt,verified,verified,2.463,1
+
+total points: 32

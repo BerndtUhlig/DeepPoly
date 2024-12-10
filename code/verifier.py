@@ -81,7 +81,7 @@ def analyze(net: torch.nn.Module, inputs: torch.Tensor, eps: float, true_label: 
     if not params:
         return (box.ub < 0).all()
     optimizer = optim.AdamW(params, lr=1.5)
-    for i in range(100):
+    while True:
         optimizer.zero_grad()
         box = propagate(net, init_box,true_label)
         assert (box.lb > box.ub).sum() == 0
@@ -90,7 +90,6 @@ def analyze(net: torch.nn.Module, inputs: torch.Tensor, eps: float, true_label: 
         optimizer.step()
         if (box.ub < 0).all():
             return True
-    return False
 
 def propagate(model, box, true_label) -> AbstractBox:
     # print(model)

@@ -19,45 +19,11 @@ def calc_out_shape(input_shape, stride, padding, kernel):
 
 
 def convmtx2(kernel, input_shape, stride=1, padding=0):
-    in_channels, in_height, in_width = input_shape
-    out_channels, out_height, out_width = calc_out_shape(input_shape, stride, padding, kernel)
-    _, _, kernel_h, kernel_w = kernel.shape
-
-    # Initialize the convolution matrix
-    conv_matrix = torch.zeros((
-        out_channels * out_height * out_width,
-        in_channels * in_height * in_width
-    ))
-
-    # For each output position
-    for oc in range(out_channels):
-        for i in range(out_height):
-            for j in range(out_width):
-                # Calculate output index
-                out_idx = (oc * out_height * out_width) + (i * out_width + j)
-
-                # Calculate input window position
-                start_i = i * stride - padding
-                start_j = j * stride - padding
-
-                # For each input channel and kernel position
-                for ic in range(in_channels):
-                    for ki in range(kernel_h):
-                        in_i = start_i + ki
-                        if not (0 <= in_i < in_height):
-                            continue
-
-                        for kj in range(kernel_w):
-                            in_j = start_j + kj
-                            if not (0 <= in_j < in_width):
-                                continue
-
-                            # Calculate input index
-                            in_idx = (ic * in_height * in_width) + (in_i * in_width + in_j)
-                            conv_matrix[out_idx, in_idx] = kernel[oc, ic, ki, kj]
-
-    output_shape = (out_channels, out_height, out_width)
-    return conv_matrix, output_shape
+    output_shape = calc_out_shape(input_shape, stride, padding, kernel)
+    identity = torch.eye(np.prod(input_shape).item()).reshape([-1] + list(input_shape))
+    output = F.conv2d(identity, kernel, None, stride, padding)
+    w = output.reshape(-1, np.prod(output_shape).item()).T
+    return w, output_shape
 
 
 
@@ -374,15 +340,6 @@ class AbstractBox:
 
         # Lower Bound
         diag_lb += crossing * torch.sigmoid(relu.alpha)
-
-        # # u <= -l
-        # diag_ub += crossing * (ub <= -lb) * slope
-        # new_bias_ub -= crossing * (ub <= -lb) * slope * lb
-        #
-        # # u > -l
-        # diag_lb += crossing * (ub > -lb) * torch.ones_like(lb)
-        # diag_ub += crossing * (ub > -lb) * slope
-        # new_bias_ub -= crossing * (ub > - lb) * slope * lb
 
         # strictly negative case doesn't contribute anything
         new_weight_lb = torch.diag(diag_lb.view(-1))
